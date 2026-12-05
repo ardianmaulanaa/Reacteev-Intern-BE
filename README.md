@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Backend PPDB
 
 Backend menggunakan Bun, Hono, Drizzle ORM, PostgreSQL, dan S3.
@@ -101,3 +102,6 @@ Endpoint: `/`, `/users`, `/users/:id`, `/files`, `/files/:id`, dan
 `POST /api/ppdb/:kodeSekolah/daftar?jalur=reguler` (atau `prestasi`).
 Pendaftaran saat ini memvalidasi data dan mengembalikan UID; belum menyimpan
 pendaftaran ke database.
+=======
+# Reacteev-Intern-BE
+>>>>>>> 79f991a84d35e2fc59d9383b403a6538505a4bc8
