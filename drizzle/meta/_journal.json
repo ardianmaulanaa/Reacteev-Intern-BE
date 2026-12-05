@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796023102422,
+      "tag": "0000_add-identifiers-and-student-profiles",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796024905363,
+      "tag": "0001_align-legacy-users",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796025204517,
+      "tag": "0002_repair-legacy-users",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796029093952,
+      "tag": "0003_add-sessions-table",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# macOS
+.DS_Store
+
+# Database backup
+*.dump
+
+# Environment variables
+.env
+.env.*
+!.env.example
