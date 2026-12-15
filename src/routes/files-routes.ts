@@ -8,6 +8,8 @@ import {
   softDeleteFile,
 } from "../services/files-service";
 
+import { getImageFromS3 } from "../services/s3-service";
+
 import { sessionAuthMiddleware } from "../middleware/session-auth-middleware";
 
 import type { AuthEnv } from "../middleware/session-auth-middleware";
@@ -303,5 +305,72 @@ files.delete("/:id", requireRole("admin"), async (c) => {
     );
   }
 });
+
+// ------------------------------------------------------------------------------
+
+files.get(
+  "/:id/preview",
+  sessionAuthMiddleware,
+  requireRole("admin", "user"),
+
+  async (c) => {
+    const id = Number(c.req.param("id"));
+
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return c.json(
+        {
+          success: false,
+          message: "ID file tidak valid",
+        },
+        400,
+      );
+    }
+
+    const file = await getFileById(id);
+
+    if (!file || file.deletedAt) {
+      return c.json(
+        {
+          success: false,
+          message: "File tidak ditemukan",
+        },
+        404,
+      );
+    }
+
+    const allowedTypes = ["image/jpeg", "image/png", "image/webp"];
+
+    if (!allowedTypes.includes(file.mimeType)) {
+      return c.json(
+        {
+          success: false,
+          message: "Format file tidak didukung",
+        },
+        415,
+      );
+    }
+
+    const image = await getImageFromS3(file.objectKey);
+
+    if (!image) {
+      return c.json(
+        {
+          success: false,
+          message: "Gambar tidak ditemukan",
+        },
+        404,
+      );
+    }
+
+    return new Response(image, {
+      headers: {
+        "Content-Type": file.mimeType,
+        "Content-Disposition": "inline",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  },
+);
 
 export default files;

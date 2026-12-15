@@ -7,9 +7,13 @@ import {
   loginController,
 } from "../controllers/auth-controller";
 
-const auth = new Hono();
+import {
+  sessionAuthMiddleware,
+  type AuthEnv,
+} from "../middleware/session-auth-middleware";
 
-// POST /auth/register
+const auth = new Hono<AuthEnv>();
+
 auth.post("/register", validateRegister, (c) =>
   registerController(c, c.req.valid("json")),
 );
@@ -18,5 +22,21 @@ auth.post("/register", validateRegister, (c) =>
 auth.post("/login", validateLogin, (c) =>
   loginController(c, c.req.valid("json")),
 );
+
+// GET /auth/me
+auth.get("/me", sessionAuthMiddleware, (c) => {
+  const user = c.get("user");
+
+  c.header("Cache-Control", "no-store");
+
+  return c.json(
+    {
+      success: true,
+      message: "Data pengguna berhasil diambil",
+      data: user,
+    },
+    200,
+  );
+});
 
 export default auth;
