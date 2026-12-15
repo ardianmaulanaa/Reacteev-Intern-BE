@@ -8,9 +8,17 @@ import {
   softDeleteFile,
 } from "../services/files-service";
 
-const files = new Hono();
+import { sessionAuthMiddleware } from "../middleware/session-auth-middleware";
 
-files.post("/", async (c) => {
+import type { AuthEnv } from "../middleware/session-auth-middleware";
+
+import { requireRole } from "../middleware/authorization-middleware";
+
+const files = new Hono<AuthEnv>();
+
+files.use("*", sessionAuthMiddleware);
+
+files.post("/", requireRole("admin"), async (c) => {
   try {
     const body = await c.req.parseBody();
 
@@ -76,7 +84,7 @@ files.post("/", async (c) => {
 // ------------------------------------------------------------------------------
 
 // GET ALL - Mengambil semua file dengan pagination
-files.get("/", async (c) => {
+files.get("/", requireRole("user", "admin"), async (c) => {
   try {
     const page = Number(c.req.query("page") ?? 1);
     const limit = Number(c.req.query("limit") ?? 10);
@@ -122,7 +130,7 @@ files.get("/", async (c) => {
 // ------------------------------------------------------------------------------
 
 // GET ONE - Mengambil file berdasarkan ID
-files.get("/:id", async (c) => {
+files.get("/:id", requireRole("user", "admin"), async (c) => {
   try {
     const id = Number(c.req.param("id"));
 
@@ -171,7 +179,7 @@ files.get("/:id", async (c) => {
 // ------------------------------------------------------------------------------
 
 // UPDATE - Mengganti gambar berdasarkan ID
-files.put("/:id", async (c) => {
+files.put("/:id", requireRole("admin"), async (c) => {
   try {
     const id = Number(c.req.param("id"));
 
@@ -252,7 +260,7 @@ files.put("/:id", async (c) => {
 
 // ------------------------------------------------------------------------------
 
-files.delete("/:id", async (c) => {
+files.delete("/:id", requireRole("admin"), async (c) => {
   try {
     const id = Number(c.req.param("id"));
 

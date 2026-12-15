@@ -29,6 +29,13 @@
       "when": 1796029093952,
       "tag": "0003_add-sessions-table",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796888513627,
+      "tag": "0004_update-user-role",
+      "breakpoints": true
     }
   ]
 }

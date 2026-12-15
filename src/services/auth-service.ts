@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 
 import { db } from "../db";
 import { users, studentProfiles } from "../db/schema";
@@ -13,7 +14,7 @@ import type { RegisterInput, LoginInput } from "../validators/auth-validators";
 
 export class AuthServiceError extends Error {
   constructor(
-    public status: number,
+    public status: ContentfulStatusCode,
     message: string,
   ) {
     super(message);
@@ -25,13 +26,14 @@ export class AuthServiceError extends Error {
 // 2. PUBLIC USER TYPE
 // =====================================
 
+export type UserRole = (typeof users.$inferSelect)["role"];
+
 export type PublicUser = {
   id: number;
   first_name: string;
   email: string;
-  role: "admin" | "operator" | "student";
+  role: UserRole;
 };
-
 // =====================================
 // 3. REGISTER USER
 // =====================================
@@ -50,7 +52,7 @@ export async function registerUser(input: RegisterInput): Promise<PublicUser> {
           first_name: input.first_name,
           email: input.email,
           password_hash: passwordHash,
-          role: "student",
+          role: "user",
         })
         .returning({
           id: users.id,
@@ -60,7 +62,7 @@ export async function registerUser(input: RegisterInput): Promise<PublicUser> {
         });
 
       if (!user || user.email === null) {
-        throw new AuthServiceError(400, "Gagal membuat akun pengguna");
+        throw new AuthServiceError(500, "Gagal membuat akun pengguna");
       }
 
       // Insert ke tabel student_profiles
@@ -85,20 +87,27 @@ export async function registerUser(input: RegisterInput): Promise<PublicUser> {
     const dbError = error as {
       code?: string;
       errno?: string;
+      constraint?: string;
       cause?: {
         code?: string;
         errno?: string;
+        constraint?: string;
       };
     };
 
-    const errorCode =
-      dbError.code ??
-      dbError.errno ??
-      dbError.cause?.code ??
-      dbError.cause?.errno;
+    // Bun uses a generic code and stores the PostgreSQL SQLSTATE in errno.
+    const uniqueViolation = [dbError, dbError?.cause].find(
+      (cause) => cause?.code === "23505" || cause?.errno === "23505",
+    );
 
-    if (errorCode === "23505") {
-      throw new AuthServiceError(409, "Email atau NISN sudah terdaftar");
+    if (uniqueViolation) {
+      const message =
+        uniqueViolation.constraint === "student_profiles_nisn_unique"
+          ? "NISN sudah terdaftar"
+          : uniqueViolation.constraint === "users_email_unique"
+            ? "Email sudah terdaftar"
+            : "Email atau NISN sudah terdaftar";
+      throw new AuthServiceError(409, message);
     }
 
     throw error;

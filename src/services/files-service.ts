@@ -4,6 +4,40 @@ import { ppdbFiles } from "../db/schema";
 import { s3 } from "../lib/s3-client";
 import { isNull, desc, count, eq, and } from "drizzle-orm";
 
+import {
+  getCache,
+  setCache,
+  getFilesCacheKey,
+  invalidateFilesCache,
+} from "./cache-service";
+
+type FileRow = typeof ppdbFiles.$inferSelect;
+
+function serializeDate(value: Date | string | null) {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function toFileResponse(file: FileRow) {
+  return {
+    ...file,
+    createdAt: serializeDate(file.createdAt),
+    updatedAt: serializeDate(file.updatedAt),
+    deletedAt: serializeDate(file.deletedAt),
+  };
+}
+
+type FileResponse = ReturnType<typeof toFileResponse>;
+
+type FilesResult = {
+  data: FileResponse[];
+  pagination: {
+    page: number;
+    limit: number;
+    totalData: number;
+    totalPages: number;
+  };
+};
+
 export async function uploadFile(uploadedFile: File) {
   // proses upload
   const extension = uploadedFile.name.split(".").pop();
@@ -38,10 +72,26 @@ export async function uploadFile(uploadedFile: File) {
 
 // ------------------------------------------------------------------------------
 
-export async function getAllFiles(page: number, limit: number) {
+export async function getAllFiles(
+  page: number,
+  limit: number,
+): Promise<FilesResult> {
+  // 1. Buat cache key berdasarkan pagination
+  const cacheKey = await getFilesCacheKey(`page:${page}:limit:${limit}`);
+
+  // 2. Periksa Redis
+  if (cacheKey) {
+    const cached = await getCache<FilesResult>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
+  }
+
+  // 3. Hitung offset
   const offset = (page - 1) * limit;
 
-  // Mengambil data file
+  // 4. Ambil data PostgreSQL
   const data = await db
     .select()
     .from(ppdbFiles)
@@ -50,7 +100,7 @@ export async function getAllFiles(page: number, limit: number) {
     .limit(limit)
     .offset(offset);
 
-  // Menghitung total data
+  // 5. Hitung total data
   const [total] = await db
     .select({ total: count() })
     .from(ppdbFiles)
@@ -58,8 +108,8 @@ export async function getAllFiles(page: number, limit: number) {
 
   const totalData = total.total;
 
-  return {
-    data,
+  const result: FilesResult = {
+    data: data.map(toFileResponse),
     pagination: {
       page,
       limit,
@@ -67,11 +117,20 @@ export async function getAllFiles(page: number, limit: number) {
       totalPages: Math.ceil(totalData / limit),
     },
   };
+
+  // 6. Simpan hasil query ke Redis
+  if (cacheKey) {
+    await setCache(cacheKey, result);
+  }
+
+  // 7. Kembalikan data
+  return result;
 }
 
 // ------------------------------------------------------------------------------
 
-export async function getFileById(id: number) {
+// Mengambil data langsung dari PostgreSQL
+async function getFileByIdFromDb(id: number) {
   const [file] = await db
     .select()
     .from(ppdbFiles)
@@ -81,10 +140,40 @@ export async function getFileById(id: number) {
   return file;
 }
 
+// Mengambil data menggunakan Redis Cache
+export async function getFileById(id: number) {
+  const cacheKey = await getFilesCacheKey(`id:${id}`);
+
+  // 1. Periksa cache
+  if (cacheKey) {
+    const cached = await getCache<FileResponse>(cacheKey);
+
+    if (cached !== null) {
+      return cached;
+    }
+  }
+
+  // 2. Jika cache miss, query PostgreSQL
+  const file = await getFileByIdFromDb(id);
+
+  if (!file) {
+    return undefined;
+  }
+
+  const result = toFileResponse(file);
+
+  // 3. Simpan cache
+  if (cacheKey) {
+    await setCache(cacheKey, result);
+  }
+
+  return result;
+}
+
 // UPDATE - Mengganti file gambar berdasarkan ID
 export async function updateFile(id: number, uploadedFile: File) {
   // 1. Cari file lama di PostgreSQL
-  const oldFile = await getFileById(id);
+  const oldFile = await getFileByIdFromDb(id);
 
   if (!oldFile) {
     return undefined;
@@ -119,6 +208,23 @@ export async function updateFile(id: number, uploadedFile: File) {
       return undefined;
     }
 
+    if (!updatedFile) {
+      await newS3File.delete().catch(() => {});
+      return undefined;
+    }
+
+    // Invalidasi cache
+    await invalidateFilesCache();
+
+    // Hapus gambar lama dari S3
+    try {
+      await s3.file(oldFile.objectKey).delete();
+    } catch (error) {
+      console.error("Gagal menghapus gambar lama:", error);
+    }
+
+    return updatedFile;
+
     // 5. Hapus gambar lama dari S3
     try {
       await s3.file(oldFile.objectKey).delete();
@@ -138,6 +244,7 @@ export async function updateFile(id: number, uploadedFile: File) {
 // ------------------------------------------------------------------------------
 
 // SOFT DELETE - Menghapus file berdasarkan ID
+
 export async function softDeleteFile(id: number) {
   const [deletedFile] = await db
     .update(ppdbFiles)
@@ -147,6 +254,11 @@ export async function softDeleteFile(id: number) {
     })
     .where(and(eq(ppdbFiles.id, id), isNull(ppdbFiles.deletedAt)))
     .returning();
+
+  // Invalidasi cache jika delete berhasil
+  if (deletedFile) {
+    await invalidateFilesCache();
+  }
 
   return deletedFile;
 }

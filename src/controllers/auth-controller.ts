@@ -1,6 +1,10 @@
 import type { Context } from "hono";
 
-import { registerUser, loginUser } from "../services/auth-service";
+import {
+  AuthServiceError,
+  registerUser,
+  loginUser,
+} from "../services/auth-service";
 
 import type { RegisterInput, LoginInput } from "../validators/auth-validators";
 
@@ -14,13 +18,10 @@ import {
 // =====================================
 // 1. REGISTRATION CONTROLLER
 // =====================================
-
+//email sama error
+// error sistem handle by middleware
 export async function registerController(c: Context, body: RegisterInput) {
   try {
-    //
-
-
-    //
     const user = await registerUser(body);
 
     return c.json(
@@ -32,6 +33,10 @@ export async function registerController(c: Context, body: RegisterInput) {
       201,
     );
   } catch (error) {
+    if (error instanceof AuthServiceError) {
+      return c.json({ success: false, message: error.message }, error.status);
+    }
+
     console.error("[REGISTER ERROR]", error);
 
     return c.json(

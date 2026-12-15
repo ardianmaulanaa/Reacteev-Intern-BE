@@ -21,6 +21,7 @@ mock.module("../db", () => ({
 
 const { users } = await import("../db/schema");
 const { loginUser, registerUser } = await import("./auth-service");
+const { default: auth } = await import("../routes/auth");
 const password = "password-for-test";
 const passwordHash = await Bun.password.hash(password, {
   algorithm: "argon2id",
@@ -29,7 +30,7 @@ const publicUser = {
   id: 1,
   first_name: "Siswa Test",
   email: "siswa@example.com",
-  role: "student" as const,
+  role: "user" as const,
 };
 const input = {
   first_name: publicUser.first_name,
@@ -43,7 +44,8 @@ const input = {
 beforeEach(() => {
   selectRows.mockReset();
   returning.mockReset();
-  profileValues.mockClear();
+  profileValues.mockReset();
+  profileValues.mockResolvedValue(undefined);
   selectRows.mockResolvedValue([]);
   returning.mockResolvedValue([publicUser]);
 });
@@ -101,5 +103,52 @@ describe("registerUser", () => {
   test("maps duplicate credentials to a conflict", async () => {
     returning.mockRejectedValue({ cause: { code: "23505" } });
     await expect(registerUser(input)).rejects.toMatchObject({ status: 409 });
+  });
+
+  test.each([false, true])(
+    "handles Bun duplicate NISN errors (wrapped: %s)",
+    async (wrapped) => {
+      const error = {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: "23505",
+        constraint: "student_profiles_nisn_unique",
+      };
+      profileValues.mockRejectedValue(wrapped ? { cause: error } : error);
+      await expect(registerUser(input)).rejects.toMatchObject({
+        status: 409,
+        message: "NISN sudah terdaftar",
+      });
+    },
+  );
+
+  test("preserves unexpected database errors", async () => {
+    const error = new Error("Database unavailable");
+    returning.mockRejectedValue(error);
+    await expect(registerUser(input)).rejects.toBe(error);
+  });
+});
+
+describe("POST /register", () => {
+  test.each([
+    ["student_profiles_nisn_unique", "NISN sudah terdaftar"],
+    ["users_email_unique", "Email sudah terdaftar"],
+  ])("returns HTTP 409 for %s", async (constraint, message) => {
+    const error = {
+      cause: {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: "23505",
+        constraint,
+      },
+    };
+    if (constraint === "users_email_unique") returning.mockRejectedValue(error);
+    else profileValues.mockRejectedValue(error);
+
+    const response = await auth.request("/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ success: false, message });
   });
 });
